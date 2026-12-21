@@ -94,6 +94,27 @@ describe('CustomPropertiesService', () => {
     expect(props!.properties['assignee']).toBe('John');
   });
 
+  it('should replace cached values from BPMN after undo or a native-panel edit', () => {
+    const element = makeElement('bpmn:UserTask', {
+      businessObject: {
+        id: 'Task_1',
+        name: '',
+        extensionElements: { values: [{
+          $type: 'custom:Properties',
+          properties: [{ name: 'priority', value: 'high' }]
+        }] }
+      }
+    });
+    service.initializeElementProperties('Task_1', element);
+    service.setProperty('Task_1', 'priority', 'low');
+    service.setProperty('Task_1', 'name', 'Stale name');
+
+    service.initializeElementProperties('Task_1', element, true);
+
+    expect(service.getElementProperties('Task_1')!.properties['priority']).toBe('high');
+    expect(service.getElementProperties('Task_1')!.properties['name']).toBe('');
+  });
+
   // --- getElementProperties ---
   it('should return undefined for non-existent element', () => {
     expect(service.getElementProperties('no_such_el')).toBeUndefined();

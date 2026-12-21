@@ -6,7 +6,6 @@
 import { Component, Input, Output, EventEmitter, OnInit, OnChanges, SimpleChanges, ChangeDetectorRef, inject } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { PropertyDefinition, PropertyType, PropertyOption, ValidationRule } from '../../models/bpmn-elements.model';
-import { LoggerService } from '../../services/logger.service';
 
 @Component({
   selector: 'app-property-input',
@@ -32,7 +31,6 @@ export class PropertyInputComponent implements OnInit, OnChanges {
   isVisible: boolean = true;
 
   private readonly cdr = inject(ChangeDetectorRef);
-  private readonly logger = inject(LoggerService);
   
   // Computed property for select value (to ensure proper change detection)
   get selectValue(): string {
@@ -55,15 +53,7 @@ export class PropertyInputComponent implements OnInit, OnChanges {
       const currentValueStr = String(this.currentValue ?? '');
       
       if (newValueStr !== currentValueStr) {
-        const oldValue = this.currentValue;
         this.currentValue = this.value;
-        this.logger.debug(`Property ${this.property?.name} value changed:`, {
-          old: oldValue,
-          new: this.value,
-          oldStr: currentValueStr,
-          newStr: newValueStr,
-          type: typeof this.value
-        });
         // Force change detection for select elements
         this.cdr.detectChanges();
       } else {
@@ -126,13 +116,10 @@ export class PropertyInputComponent implements OnInit, OnChanges {
 
   onSelectChange(event: Event): void {
     const selectElement = event.target as HTMLSelectElement;
-    const newValue = selectElement.value;
-    this.logger.debug(`Select change for ${this.property?.name}:`, newValue);
-    this.onValueChange(newValue);
+    this.onValueChange(selectElement.value);
   }
 
   onSelectValueChange(newValue: string): void {
-    this.logger.debug(`Select value change for ${this.property?.name}:`, newValue);
     this.onValueChange(newValue);
   }
 

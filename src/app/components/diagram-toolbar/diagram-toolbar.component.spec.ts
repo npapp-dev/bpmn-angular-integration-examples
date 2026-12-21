@@ -19,6 +19,39 @@ describe('DiagramToolbarComponent', () => {
     expect(component).toBeTruthy();
   });
 
+  it('should render file, edit and view buttons with their icons', () => {
+    fixture.detectChanges();
+    const element = fixture.nativeElement as HTMLElement;
+    expect(element.querySelectorAll('.toolbar-btn')).toHaveLength(10);
+    expect(element.querySelector('button[aria-label="Export XML"] svg')).toBeTruthy();
+    expect(element.querySelector<HTMLButtonElement>('button[aria-label="Undo"]')?.disabled).toBe(true);
+
+    fixture.componentRef.setInput('canUndo', true);
+    fixture.detectChanges();
+    expect(element.querySelector<HTMLButtonElement>('button[aria-label="Undo"]')?.disabled).toBe(false);
+  });
+
+  it('should invalidate cached disabled states when readonly or history changes', () => {
+    const fileActions = component.defaultActions;
+    const editActions = component.editActions;
+    component.isReadonly = true;
+    expect(component.defaultActions).not.toBe(fileActions);
+    expect(component.defaultActions.find(a => a.id === 'import')?.disabled).toBe(true);
+    expect(component.editActions).not.toBe(editActions);
+    component.isReadonly = false;
+    component.canUndo = true;
+    component.canRedo = true;
+    expect(component.editActions.every(a => !a.disabled)).toBe(true);
+  });
+
+  it('should ignore disabled actions', () => {
+    const action = { id: 'disabled', label: 'Disabled', icon: '', action: vi.fn(), disabled: true };
+    const emitted = vi.spyOn(component.actionClicked, 'emit');
+    component.onActionClick(action);
+    expect(action.action).not.toHaveBeenCalled();
+    expect(emitted).not.toHaveBeenCalled();
+  });
+
   it('should return short diagram names unmodified', () => {
     component.diagramName = 'Short';
     expect(component.displayName).toBe('Short');

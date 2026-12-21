@@ -36,8 +36,9 @@ All Angular services use `inject()` injection (no constructor params) and `takeU
 
 - **`BpmnService`** — wraps the bpmn-js `Modeler`. **Component-scoped**, NOT `providedIn: 'root'`. Provided via `providers: [BpmnService]` on `DiagramComponent` so each diagram instance owns its own modeler bound to its lifecycle. Public surface:
   - `async createModeler(config)` — **lazy-loads** `bpmn-js/lib/Modeler` and `bpmn-js-properties-panel` via dynamic `import()`; only the editor route pays for them. Runs the constructor inside `runOutsideAngular`.
-  - `selection` (signal) / `selectionChanged$` (Observable) / `elementChanged$` / `importDone$` / `commandStackChanged$` / `canUndo` / `canRedo` — fed from `eventBus.on(...)` callbacks wired in `wireEvents()`.
+  - `selection` (signal) / `selectionChanged$` (Observable) / `elementChanged$` / `importDone$` / `commandStackChanged$` / `viewboxChanged$` / `canUndo` / `canRedo` — fed from `eventBus.on(...)` callbacks wired in `wireEvents()`.
   - `destroy()` calls `eventBus.off(...)` for every binding it created, then `modeler.destroy()`, then `.complete()`s every Subject. Also runs automatically via `OnDestroy` when the component is torn down.
+  - Creation is single-use per service instance. Destroying during lazy loading prevents a late Modeler from being created. Destroy also clears signals and completes streams when creation never finished.
 - **`DiagramStateService`** — `BehaviorSubject`-based app state (selection, dirty flag, current diagram).
 - **`CustomPropertiesService`** — schema-driven property management on top of `models/element-schemas.ts`.
 - **`ValidationService`** — runs `BusinessRule`s, emits `PropertyValidationResult`s.
@@ -57,11 +58,11 @@ The custom moddle extension (`src/app/utils/descriptors/custom.json`) defines th
 
 ### NgZone isolation
 
-`new Modeler(...)`, `attachTo(...)`, `destroy()`, and every `eventBus.on(...)` callback run inside `zone.runOutsideAngular(...)` — bpmn-js fires hundreds of DOM events per drag/zoom/click and they would otherwise trigger app-wide change detection. Public state is exposed as **signals**, which schedule CD automatically when read in templates without re-entering the zone.
+`new Modeler(...)`, `attachTo(...)`, `importXML(...)`, `destroy()`, and every `eventBus.on(...)` callback run inside `zone.runOutsideAngular(...)` — bpmn-js fires hundreds of DOM events per drag/zoom/click and they would otherwise trigger app-wide change detection. Public state is exposed as **signals**, which schedule CD automatically when read in templates without re-entering the zone. Observable consumers that update ordinary fields must explicitly notify Angular (`ChangeDetectorRef.markForCheck()`).
 
 ### Required stylesheets
 
-`angular.json` `styles` already lists the four required CSS files: `diagram-js.css`, `bpmn-font/css/bpmn.css`, `@bpmn-io/properties-panel/dist/assets/properties-panel.css`, `bootstrap.css`. The properties panel is **unstyled without the `@bpmn-io/properties-panel` CSS** — `bpmn-js-properties-panel` does not ship its own stylesheet. Don't drop these entries.
+`angular.json` `styles` lists the three required third-party CSS files: `diagram-js.css`, `bpmn-font/css/bpmn.css`, `@bpmn-io/properties-panel/dist/assets/properties-panel.css`, followed by `src/styles.css`. The properties panel is **unstyled without the `@bpmn-io/properties-panel` CSS** — `bpmn-js-properties-panel` does not ship its own stylesheet. Don't drop these entries. The responsive UI on `main` no longer uses Bootstrap.
 
 ### Test environment
 
@@ -75,4 +76,4 @@ The custom moddle extension (`src/app/utils/descriptors/custom.json`) defines th
 
 ### Production budgets & lazy chunks
 
-`angular.json` enforces 5 MB initial-bundle and 16 KB per-component-style hard caps. The Modeler is dynamically imported, so it lands in its own ~130 KB transfer chunk and is excluded from the initial bundle. Initial total transfer is ~152 KB; the Modeler chunk loads on demand when `DiagramComponent` mounts.
+`angular.json` enforces 5 MB initial-bundle and 16 KB per-component-style hard caps. The Modeler is dynamically imported, so it lands in its own ~130 KB transfer chunk and is excluded from the initial bundle. Initial total transfer is ~121 KB; the Modeler and properties-panel chunks load on demand when `DiagramComponent` mounts.

@@ -27,6 +27,9 @@ describe('DiagramComponent', () => {
     selectionChanged$: Subject<SelectionChangedEvent>;
     elementChanged$: Subject<ElementChangedEvent>;
     importDone$: Subject<ImportDoneEvent>;
+    viewboxChanged$: Subject<any>;
+    canUndo: ReturnType<typeof vi.fn>;
+    canRedo: ReturnType<typeof vi.fn>;
   };
   let stateSubject: BehaviorSubject<any>;
   let diagramStateService: {
@@ -84,7 +87,10 @@ describe('DiagramComponent', () => {
       getModeler: vi.fn().mockReturnValue(null),
       selectionChanged$: new Subject<SelectionChangedEvent>(),
       elementChanged$: new Subject<ElementChangedEvent>(),
-      importDone$: new Subject<ImportDoneEvent>()
+      importDone$: new Subject<ImportDoneEvent>(),
+      viewboxChanged$: new Subject<any>(),
+      canUndo: vi.fn().mockReturnValue(false),
+      canRedo: vi.fn().mockReturnValue(false)
     };
 
     diagramStateService = {
@@ -665,6 +671,18 @@ describe('DiagramComponent', () => {
     expect(bpmnService.selectionChanged$.observed).toBe(true);
     expect(bpmnService.elementChanged$.observed).toBe(true);
     expect(bpmnService.importDone$.observed).toBe(true);
+    expect(bpmnService.viewboxChanged$.observed).toBe(true);
+  });
+
+  it('should keep scroll/pinch zoom and undo/redo availability in sync', async () => {
+    await bootDiagram();
+    bpmnService.viewboxChanged$.next({ viewbox: { scale: 1.25 } });
+    expect(component.currentZoom).toBe(125);
+    expect(component.diagramStatus.setZoomLevel).toHaveBeenCalledWith(1.25);
+    bpmnService.canUndo.mockReturnValue(true);
+    bpmnService.canRedo.mockReturnValue(false);
+    expect(component.canUndo).toBe(true);
+    expect(component.canRedo).toBe(false);
   });
 
   it('should handle selection.changed event with selected elements', async () => {
@@ -700,6 +718,18 @@ describe('DiagramComponent', () => {
     bpmnService.elementChanged$.next({ element: { id: 'Task_1' } as any });
 
     expect(diagramStateService.setDiagramModified).toHaveBeenCalled();
+  });
+
+  it('should refresh selected properties from the model on edits and undo/redo', async () => {
+    await bootDiagram();
+    const element = { id: 'Task_1', type: 'bpmn:UserTask' } as any;
+    diagramStateService.getSelectedElement.mockReturnValue(element);
+    bpmnService.elementChanged$.next({ element });
+
+    expect(customPropertiesService.initializeElementProperties).toHaveBeenCalledWith(
+      'Task_1', element, true
+    );
+    expect(customPropertiesService.setSelectedElement).toHaveBeenCalledWith('Task_1');
   });
 
   it('should handle import.done event with success', async () => {

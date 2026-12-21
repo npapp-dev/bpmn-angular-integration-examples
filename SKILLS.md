@@ -40,9 +40,11 @@ The provider folder uses **didi DI**, not Angular DI. Do not inject Angular serv
 - `bpmn.elementChanged$` — Observable of `ElementChangedEvent`.
 - `bpmn.importDone$` — Observable of `ImportDoneEvent`.
 - `bpmn.commandStackChanged$` — Observable<void>.
+- `bpmn.viewboxChanged$` — Observable of canvas viewbox changes, including `viewbox.scale`.
 - `bpmn.canUndo` / `bpmn.canRedo` — signals.
 
 Subscribe with `takeUntilDestroyed(this.destroyRef)`. The Subjects complete on `BpmnService.ngOnDestroy`, so downstream subscribers also tear down automatically.
+Callbacks run outside NgZone. When updating ordinary component fields from a subscription, call `ChangeDetectorRef.markForCheck()`; signals consumed by templates notify Angular automatically.
 
 ## Add a new business rule / validation rule
 
@@ -92,8 +94,8 @@ That directory is excluded from coverage on purpose — it's a didi factory wire
 
 ## Bundle size
 
-Production budgets in `angular.json`: 5 MB initial (hard error), 16 KB per component style. The Modeler is lazy — it's a separate ~130 KB transfer chunk. Initial transfer is ~152 KB. If a build fails on budgets, prefer trimming bpmn-js submodules over raising caps.
+Production budgets in `angular.json`: 5 MB initial (hard error), 16 KB per component style. The Modeler is lazy — it's a separate ~130 KB transfer chunk. Initial transfer is ~121 KB. If a build fails on budgets, prefer trimming bpmn-js submodules over raising caps.
 
 ## Required stylesheets — don't remove
 
-`angular.json` `styles` must include all four: `diagram-js.css`, `bpmn-font/css/bpmn.css`, `@bpmn-io/properties-panel/.../properties-panel.css`, `bootstrap.css`. Removing the `@bpmn-io/properties-panel` CSS leaves the panel completely unstyled (`bpmn-js-properties-panel` has no CSS of its own).
+`angular.json` `styles` must include `diagram-js.css`, `bpmn-font/css/bpmn.css`, `@bpmn-io/properties-panel/.../properties-panel.css`, and the app's `src/styles.css`. Removing the `@bpmn-io/properties-panel` CSS leaves the panel completely unstyled (`bpmn-js-properties-panel` has no CSS of its own). Bootstrap was removed by the responsive redesign on `main`.

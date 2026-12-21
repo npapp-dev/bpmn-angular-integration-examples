@@ -197,12 +197,13 @@ describe('BpmnService', () => {
   });
 
   it('should complete all streams even if destroyed before initialization', () => {
-    const completed = [vi.fn(), vi.fn(), vi.fn(), vi.fn()];
+    const completed = [vi.fn(), vi.fn(), vi.fn(), vi.fn(), vi.fn()];
     const streams: Observable<unknown>[] = [
       service.selectionChanged$,
       service.elementChanged$,
       service.importDone$,
-      service.commandStackChanged$
+      service.commandStackChanged$,
+      service.viewboxChanged$
     ];
     streams.forEach((stream, index) => stream.subscribe({ complete: completed[index] }));
 

@@ -18,6 +18,7 @@ import {
 } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormsModule } from '@angular/forms';
+import { DatePipe, JsonPipe } from '@angular/common';
 import {
   CustomPropertiesService,
   EnhancedElementProperties,
@@ -46,7 +47,7 @@ export interface PropertyChangeEvent {
   selector: 'app-properties-panel',
   templateUrl: './properties-panel.component.html',
   styleUrls: ['./properties-panel.component.css'],
-  imports: [FormsModule, PropertyInputComponent]
+  imports: [FormsModule, PropertyInputComponent, DatePipe, JsonPipe]
 })
 export class PropertiesPanelComponent implements OnInit {
   @ViewChild('propertiesContainer', { static: true }) propertiesContainer!: ElementRef;
@@ -73,17 +74,7 @@ export class PropertiesPanelComponent implements OnInit {
     this.customPropertiesService.getSelectedElementProperties()
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe(elementProps => {
-        this.logger.debug('Properties panel: Element properties received', elementProps);
         this.currentElement = elementProps || null;
-        if (this.currentElement) {
-          this.logger.debug('Current element:', {
-            elementId: this.currentElement.elementId,
-            elementType: this.currentElement.elementType,
-            propertiesCount: Object.keys(this.currentElement.properties).length,
-            hasSchema: !!this.currentElement.schema,
-            schemaPropertiesCount: this.currentElement.schema?.properties?.length || 0
-          });
-        }
         this.updatePropertyGroups();
         this.updateValidationResult();
         this.cdr.detectChanges();
@@ -111,14 +102,7 @@ export class PropertiesPanelComponent implements OnInit {
     }
 
     this.propertyGroups = this.customPropertiesService.getPropertyGroups(this.currentElement.elementId);
-    
-    this.logger.debug('Property groups updated:', this.propertyGroups.map(g => ({
-      id: g.id,
-      label: g.label,
-      propertyCount: g.properties.length,
-      isExpanded: g.isExpanded
-    })));
-    
+
     // Apply search filter if active
     if (this.searchTerm.trim()) {
       this.applySearchFilter();
@@ -155,7 +139,6 @@ export class PropertiesPanelComponent implements OnInit {
       const propertiesPanel = (modeler as any).get('propertiesPanel');
       if (propertiesPanel && propertiesPanel.attachTo) {
         this.zone.runOutsideAngular(() => propertiesPanel.attachTo(container));
-        this.logger.debug('Properties panel attached successfully');
       }
     } catch (error) {
       this.logger.error('Error attaching properties panel:', error);
@@ -167,9 +150,7 @@ export class PropertiesPanelComponent implements OnInit {
     if (!this.currentElement) return;
 
     const oldValue = this.currentElement.properties[propertyId];
-    
-    this.logger.debug(`Property value change: ${propertyId}`, { oldValue, newValue, type: typeof newValue });
-    
+
     // Update the property in the service
     this.customPropertiesService.setProperty(this.currentElement.elementId, propertyId, newValue);
     
@@ -252,45 +233,9 @@ export class PropertiesPanelComponent implements OnInit {
       const modeling = (modeler as any).get('modeling');
       const moddle = (modeler as any).get('moddle');
       
-      let extensionElements = element.businessObject?.extensionElements;
-      let customProperties: any = null;
-      
-      // Find existing custom properties
-      if (extensionElements) {
-        customProperties = extensionElements.values?.find((ext: any) => ext.$type === 'custom:Properties');
-      }
-      
-      // Create extension elements if they don't exist
-      if (!extensionElements) {
-        extensionElements = moddle.create('bpmn:ExtensionElements');
-      }
-      
-      // Create custom properties container if it doesn't exist
-      if (!customProperties) {
-        customProperties = moddle.create('custom:Properties');
-        customProperties.properties = [];
-        
-        if (!extensionElements.values) {
-          extensionElements.values = [];
-        }
-        extensionElements.values.push(customProperties);
-      }
-      
-      // Ensure properties array exists
-      if (!customProperties.properties) {
-        customProperties.properties = [];
-      }
-      
-      // Find existing property or create new one
-      let property = customProperties.properties.find((prop: any) => prop.name === propertyId);
-      
-      if (!property) {
-        property = moddle.create('custom:Property');
-        property.name = propertyId;
-        customProperties.properties.push(property);
-      }
-      
-      // Convert value to string for storage (matching original implementation)
+      const extensionElements = element.businessObject?.extensionElements;
+      const customProperties = extensionElements?.values?.find((ext: any) => ext.$type === 'custom:Properties');
+
       let stringValue = '';
       if (value !== null && value !== undefined) {
         if (propertyType === PropertyType.BOOLEAN) {
@@ -304,15 +249,41 @@ export class PropertiesPanelComponent implements OnInit {
         }
       }
       
+      const existing = customProperties?.properties?.find((prop: any) => prop.name === propertyId);
+      if (existing) {
+        modeling.updateModdleProperties(element, existing, { value: stringValue, type: propertyType });
+        return;
+      }
+
+      const property = moddle.create('custom:Property');
+      property.name = propertyId;
       property.value = stringValue;
-      property.type = propertyType; // Set the property type (important for proper saving/loading)
-      
-      // Update the element - this is critical for the property to be included in exported XML/JSON
-      modeling.updateProperties(element, {
-        extensionElements: extensionElements
-      });
-      
-      this.logger.debug(`Updated custom property ${propertyId} (${propertyType}) to ${stringValue} for element ${element.id}`);
+      property.type = propertyType;
+
+      // Never mutate objects already in the model before executing a command:
+      // otherwise the command stack captures the new value as the undo value.
+      if (customProperties) {
+        property.$parent = customProperties;
+        modeling.updateModdleProperties(element, customProperties, {
+          properties: [...(customProperties.properties || []), property]
+        });
+      } else {
+        const container = moddle.create('custom:Properties');
+        container.properties = [property];
+        property.$parent = container;
+        if (extensionElements) {
+          container.$parent = extensionElements;
+          modeling.updateModdleProperties(element, extensionElements, {
+            values: [...(extensionElements.values || []), container]
+          });
+        } else {
+          const extensions = moddle.create('bpmn:ExtensionElements');
+          extensions.values = [container];
+          extensions.$parent = element.businessObject;
+          container.$parent = extensions;
+          modeling.updateProperties(element, { extensionElements: extensions });
+        }
+      }
     } catch (error) {
       this.logger.error('Error updating custom property:', error);
     }
@@ -387,6 +358,15 @@ export class PropertiesPanelComponent implements OnInit {
     }
     
     return parts.join(', ');
+  }
+
+  /**
+   * Number of properties on the current element. Used by the template:
+   * global objects like `Object` are not reachable from template
+   * expressions, so `Object.keys(...)` there crashes at runtime.
+   */
+  get propertyCount(): number {
+    return this.currentElement ? Object.keys(this.currentElement.properties).length : 0;
   }
 
   // Element type helpers

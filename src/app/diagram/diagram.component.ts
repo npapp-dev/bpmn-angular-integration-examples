@@ -38,6 +38,18 @@ export class DiagramComponent implements OnInit, AfterViewInit {
   isReady = false;
   isLoading = true;
   currentZoom = 100;
+  get canUndo(): boolean {
+    return this.bpmnService.canUndo();
+  }
+
+  get canRedo(): boolean {
+    return this.bpmnService.canRedo();
+  }
+
+  // Properties drawer: open by default on tablet/desktop, closed on phones
+  propertiesOpen = typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+    ? window.matchMedia('(min-width: 768px)').matches
+    : true;
 
   private readonly bpmnService = inject(BpmnService);
   private readonly diagramStateService = inject(DiagramStateService);
@@ -94,6 +106,9 @@ export class DiagramComponent implements OnInit, AfterViewInit {
             this.isLoading = false;
             this.diagramEditor.isInitialized = true;
             this.diagramEditor.ready.emit();
+            if (typeof window !== 'undefined' && window.innerWidth < 768) {
+              this.diagramEditor.zoomToFit();
+            }
             this.propertiesPanel?.reattachPanel();
             this.cdr.markForCheck();
           },
@@ -134,8 +149,16 @@ export class DiagramComponent implements OnInit, AfterViewInit {
 
     this.bpmnService.elementChanged$
       .pipe(takeUntilDestroyed(this.destroyRef))
-      .subscribe(() => {
+      .subscribe(({ element }) => {
         this.diagramStateService.setDiagramModified();
+        const selected = this.diagramStateService.getSelectedElement();
+        if (this.customPropertiesService.getElementProperties(element.id) || selected?.id === element.id) {
+          // Native-panel edits and undo/redo must replace cached UI values.
+          this.customPropertiesService.initializeElementProperties(element.id, element, true);
+          if (selected?.id === element.id) {
+            this.customPropertiesService.setSelectedElement(element.id);
+          }
+        }
         this.updateValidationStatus();
       });
 
@@ -160,6 +183,14 @@ export class DiagramComponent implements OnInit, AfterViewInit {
             });
           }
         }
+      });
+
+    this.bpmnService.viewboxChanged$
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe(({ viewbox }) => {
+        this.currentZoom = Math.round(viewbox.scale * 100);
+        this.diagramStatus?.setZoomLevel(viewbox.scale);
+        this.cdr.markForCheck();
       });
   }
 
@@ -476,6 +507,13 @@ export class DiagramComponent implements OnInit, AfterViewInit {
   onRedoRequested(): void {
     if (!this.isReady) return;
     this.bpmnService.getCommandStack()?.redo();
+  }
+
+  /**
+   * Toggles the properties drawer (side panel on desktop, bottom sheet on mobile)
+   */
+  togglePropertiesPanel(): void {
+    this.propertiesOpen = !this.propertiesOpen;
   }
 
   // ===================

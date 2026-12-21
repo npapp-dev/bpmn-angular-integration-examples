@@ -22,6 +22,7 @@ describe('PropertiesPanelComponent', () => {
 
   let selectedElementSubject: BehaviorSubject<any>;
   let validationMapSubject: BehaviorSubject<Map<string, any>>;
+  let updateModdleProperties: ReturnType<typeof vi.fn>;
 
   let customPropertiesService: {
     getSelectedElementProperties: ReturnType<typeof vi.fn>;
@@ -47,6 +48,7 @@ describe('PropertiesPanelComponent', () => {
   beforeEach(async () => {
     selectedElementSubject = new BehaviorSubject<any>(null);
     validationMapSubject = new BehaviorSubject<Map<string, any>>(new Map());
+    updateModdleProperties = vi.fn();
 
     customPropertiesService = {
       getSelectedElementProperties: vi.fn().mockReturnValue(selectedElementSubject.asObservable()),
@@ -91,6 +93,20 @@ describe('PropertiesPanelComponent', () => {
 
   it('should create the component', () => {
     expect(component).toBeTruthy();
+  });
+
+  it('should render the preview JSON and modification date in the standalone panel', () => {
+    selectedElementSubject.next({
+      elementId: 'Task_1',
+      properties: { name: 'Preview task' },
+      lastModified: new Date('2026-01-01T12:00:00Z')
+    });
+    component.activeTab = 'preview';
+    fixture.detectChanges();
+
+    const element = fixture.nativeElement as HTMLElement;
+    expect(element.querySelector('.json-preview')?.textContent).toContain('Preview task');
+    expect(element.querySelector('.preview-metadata')?.textContent ?? element.textContent).toContain('2026');
   });
 
   it('should attach the properties panel on init when modeler is available', () => {
@@ -167,6 +183,30 @@ describe('PropertiesPanelComponent', () => {
     expect(component.propertyGroups[0].properties.map(p => p.name)).toEqual(['id']);
     expect(() => component.onSearchChange('   ')).not.toThrow();
     expect(component.propertyGroups[0].properties).toHaveLength(2);
+  });
+
+  it('should filter using the latest text emitted by the search input', async () => {
+    customPropertiesService.getPropertyGroups.mockReturnValue([{
+      id: 'general', label: 'General', properties: [
+        { id: 'name', name: 'name', label: 'Name', type: PropertyType.TEXT },
+        { id: 'id', name: 'id', label: 'Identifier', type: PropertyType.TEXT }
+      ]
+    }]);
+    selectedElementSubject.next({
+      elementId: 'Task_1', properties: { name: 'Task', id: 'Task_1' }, lastModified: new Date()
+    });
+    fixture.detectChanges();
+    await fixture.whenStable();
+    const input = fixture.nativeElement.querySelector('.search-input') as HTMLInputElement;
+
+    for (const term of ['name', 'id', '   ']) {
+      input.value = term;
+      input.dispatchEvent(new Event('input'));
+      fixture.detectChanges();
+      expect(component.searchTerm).toBe(term);
+      expect(component.propertyGroups[0].properties.map(p => p.name))
+        .toEqual(term.trim() ? [term] : ['name', 'id']);
+    }
   });
 
   it('should return validation summary text', () => {
@@ -474,7 +514,7 @@ describe('PropertiesPanelComponent', () => {
     bpmnService.getModeler.mockReturnValue({
       get: (service: string) => {
         if (service === 'elementRegistry') return { get: () => element };
-        if (service === 'modeling') return { updateProperties };
+        if (service === 'modeling') return { updateProperties, updateModdleProperties };
         return {};
       }
     });
@@ -497,7 +537,7 @@ describe('PropertiesPanelComponent', () => {
     bpmnService.getModeler.mockReturnValue({
       get: (service: string) => {
         if (service === 'elementRegistry') return { get: () => element };
-        if (service === 'modeling') return { updateProperties };
+        if (service === 'modeling') return { updateProperties, updateModdleProperties };
         return {};
       }
     });
@@ -520,7 +560,7 @@ describe('PropertiesPanelComponent', () => {
     bpmnService.getModeler.mockReturnValue({
       get: (service: string) => {
         if (service === 'elementRegistry') return { get: () => element };
-        if (service === 'modeling') return { updateProperties };
+        if (service === 'modeling') return { updateProperties, updateModdleProperties };
         return {};
       }
     });
@@ -543,7 +583,7 @@ describe('PropertiesPanelComponent', () => {
     bpmnService.getModeler.mockReturnValue({
       get: (service: string) => {
         if (service === 'elementRegistry') return { get: () => element };
-        if (service === 'modeling') return { updateProperties };
+        if (service === 'modeling') return { updateProperties, updateModdleProperties };
         return {};
       }
     });
@@ -579,7 +619,7 @@ describe('PropertiesPanelComponent', () => {
     bpmnService.getModeler.mockReturnValue({
       get: (service: string) => {
         if (service === 'elementRegistry') return { get: () => element };
-        if (service === 'modeling') return { updateProperties };
+        if (service === 'modeling') return { updateProperties, updateModdleProperties };
         if (service === 'moddle') return moddle;
         return {};
       }
@@ -614,7 +654,7 @@ describe('PropertiesPanelComponent', () => {
     bpmnService.getModeler.mockReturnValue({
       get: (service: string) => {
         if (service === 'elementRegistry') return { get: () => null };
-        if (service === 'modeling') return { updateProperties };
+        if (service === 'modeling') return { updateProperties, updateModdleProperties };
         return {};
       }
     });
@@ -676,7 +716,7 @@ describe('PropertiesPanelComponent', () => {
 
     bpmnService.getModeler.mockReturnValue({
       get: (service: string) => {
-        if (service === 'modeling') return { updateProperties };
+        if (service === 'modeling') return { updateProperties, updateModdleProperties };
         if (service === 'moddle') return moddle;
         return {};
       }
@@ -708,7 +748,7 @@ describe('PropertiesPanelComponent', () => {
 
     bpmnService.getModeler.mockReturnValue({
       get: (service: string) => {
-        if (service === 'modeling') return { updateProperties };
+        if (service === 'modeling') return { updateProperties, updateModdleProperties };
         if (service === 'moddle') return moddle;
         return {};
       }
@@ -720,7 +760,10 @@ describe('PropertiesPanelComponent', () => {
 
     expect(moddle.create).not.toHaveBeenCalledWith('bpmn:ExtensionElements');
     expect(moddle.create).toHaveBeenCalledWith('custom:Properties');
-    expect(updateProperties).toHaveBeenCalledWith(element, { extensionElements: existingExtElements });
+    expect(existingExtElements.values).toEqual([]);
+    expect(updateModdleProperties).toHaveBeenCalledWith(element, existingExtElements, {
+      values: [customPropsContainer]
+    });
   });
 
   it('should reuse existing custom:Properties when present', () => {
@@ -738,7 +781,7 @@ describe('PropertiesPanelComponent', () => {
 
     bpmnService.getModeler.mockReturnValue({
       get: (service: string) => {
-        if (service === 'modeling') return { updateProperties };
+        if (service === 'modeling') return { updateProperties, updateModdleProperties };
         if (service === 'moddle') return moddle;
         return {};
       }
@@ -748,7 +791,10 @@ describe('PropertiesPanelComponent', () => {
 
     (component as any).updateCustomProperty(element, 'priority', 'high', PropertyType.TEXT);
 
-    expect(existingCustomProp.value).toBe('high');
+    expect(existingCustomProp.value).toBe('low');
+    expect(updateModdleProperties).toHaveBeenCalledWith(element, existingCustomProp, {
+      value: 'high', type: PropertyType.TEXT
+    });
     expect(moddle.create).not.toHaveBeenCalledWith('custom:Properties');
   });
 
@@ -767,7 +813,7 @@ describe('PropertiesPanelComponent', () => {
 
     bpmnService.getModeler.mockReturnValue({
       get: (service: string) => {
-        if (service === 'modeling') return { updateProperties };
+        if (service === 'modeling') return { updateProperties, updateModdleProperties };
         if (service === 'moddle') return moddle;
         return {};
       }
@@ -780,7 +826,10 @@ describe('PropertiesPanelComponent', () => {
     expect(moddle.create).toHaveBeenCalledWith('custom:Property');
     expect(newProp.name).toBe('newProp');
     expect(newProp.value).toBe('value');
-    expect(customPropsContainer.properties).toContain(newProp);
+    expect(customPropsContainer.properties).toEqual([]);
+    expect(updateModdleProperties).toHaveBeenCalledWith(element, customPropsContainer, {
+      properties: [newProp]
+    });
   });
 
   it('should convert boolean value to string', () => {
@@ -798,7 +847,7 @@ describe('PropertiesPanelComponent', () => {
 
     bpmnService.getModeler.mockReturnValue({
       get: (service: string) => {
-        if (service === 'modeling') return { updateProperties };
+        if (service === 'modeling') return { updateProperties, updateModdleProperties };
         if (service === 'moddle') return moddle;
         return {};
       }
@@ -826,7 +875,7 @@ describe('PropertiesPanelComponent', () => {
 
     bpmnService.getModeler.mockReturnValue({
       get: (service: string) => {
-        if (service === 'modeling') return { updateProperties };
+        if (service === 'modeling') return { updateProperties, updateModdleProperties };
         if (service === 'moddle') return moddle;
         return {};
       }
@@ -854,7 +903,7 @@ describe('PropertiesPanelComponent', () => {
 
     bpmnService.getModeler.mockReturnValue({
       get: (service: string) => {
-        if (service === 'modeling') return { updateProperties };
+        if (service === 'modeling') return { updateProperties, updateModdleProperties };
         if (service === 'moddle') return moddle;
         return {};
       }
@@ -882,7 +931,7 @@ describe('PropertiesPanelComponent', () => {
 
     bpmnService.getModeler.mockReturnValue({
       get: (service: string) => {
-        if (service === 'modeling') return { updateProperties };
+        if (service === 'modeling') return { updateProperties, updateModdleProperties };
         if (service === 'moddle') return moddle;
         return {};
       }
@@ -1324,7 +1373,7 @@ describe('PropertiesPanelComponent', () => {
 
     bpmnService.getModeler.mockReturnValue({
       get: (service: string) => {
-        if (service === 'modeling') return { updateProperties };
+        if (service === 'modeling') return { updateProperties, updateModdleProperties };
         if (service === 'moddle') return moddle;
         return {};
       }
@@ -1336,7 +1385,9 @@ describe('PropertiesPanelComponent', () => {
 
     expect(moddle.create).toHaveBeenCalledWith('custom:Properties');
     expect(moddle.create).toHaveBeenCalledWith('custom:Property');
-    expect(existingExtElements.values).toHaveLength(2);
-    expect(updateProperties).toHaveBeenCalledWith(element, { extensionElements: existingExtElements });
+    expect(existingExtElements.values).toHaveLength(1);
+    expect(updateModdleProperties).toHaveBeenCalledWith(element, existingExtElements, {
+      values: [existingExtElements.values[0], customPropsContainer]
+    });
   });
 });

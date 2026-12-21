@@ -9,6 +9,7 @@ import type {
   ImportDoneEvent,
 } from 'bpmn-js/lib/BaseViewer';
 import type EventBus from 'diagram-js/lib/core/EventBus';
+import type { CanvasViewbox } from 'diagram-js/lib/core/Canvas';
 import type { Element } from 'diagram-js/lib/model/Types';
 import { from, Observable, Subject } from 'rxjs';
 
@@ -68,11 +69,13 @@ export class BpmnService implements OnDestroy {
   private readonly elementChangedSubject = new Subject<ElementChangedEvent>();
   private readonly importDoneSubject = new Subject<ImportDoneEvent>();
   private readonly commandStackChangedSubject = new Subject<void>();
+  private readonly viewboxChangedSubject = new Subject<{ viewbox: CanvasViewbox }>();
 
   readonly selectionChanged$: Observable<SelectionChangedEvent> = this.selectionSubject.asObservable();
   readonly elementChanged$: Observable<ElementChangedEvent> = this.elementChangedSubject.asObservable();
   readonly importDone$: Observable<ImportDoneEvent> = this.importDoneSubject.asObservable();
   readonly commandStackChanged$: Observable<void> = this.commandStackChangedSubject.asObservable();
+  readonly viewboxChanged$ = this.viewboxChangedSubject.asObservable();
 
   /**
    * Loads and instantiates the bpmn-js Modeler.
@@ -192,6 +195,7 @@ export class BpmnService implements OnDestroy {
     this.elementChangedSubject.complete();
     this.importDoneSubject.complete();
     this.commandStackChangedSubject.complete();
+    this.viewboxChangedSubject.complete();
   }
 
   ngOnDestroy(): void {
@@ -210,6 +214,9 @@ export class BpmnService implements OnDestroy {
     const eventBus = modeler.get<EventBus>('eventBus');
 
     this.bind(eventBus, 'diagram.clear', () => this.resetSignals());
+    this.bind(eventBus, 'canvas.viewbox.changed', (event: { viewbox: CanvasViewbox }) => {
+      this.viewboxChangedSubject.next(event);
+    });
 
     this.bind(eventBus, 'selection.changed', (event: SelectionChangedEvent) => {
       const next = event.newSelection.length > 0 ? event.newSelection[0] : null;

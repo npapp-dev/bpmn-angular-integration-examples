@@ -84,7 +84,7 @@ export class CustomPropertiesService {
   /**
    * Initialize properties for a BPMN element based on its type
    */
-  initializeElementProperties(elementId: string, element: any): void {
+  initializeElementProperties(elementId: string, element: any, refreshFromBpmn = false): void {
     const elementType = element.type || element.$type as BpmnElementType;
     const schema = getElementSchema(elementType);
     
@@ -94,7 +94,7 @@ export class CustomPropertiesService {
     }
 
     const existingProps = this.propertiesSubject.value.get(elementId);
-    const existingProperties = existingProps?.properties || {};
+    const existingProperties = refreshFromBpmn ? {} : existingProps?.properties || {};
 
     // Initialize properties with default values if not already set
     const properties: { [key: string]: any } = {};
