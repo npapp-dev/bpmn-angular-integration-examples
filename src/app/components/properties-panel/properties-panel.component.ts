@@ -77,7 +77,7 @@ export class PropertiesPanelComponent implements OnInit {
         this.currentElement = elementProps || null;
         this.updatePropertyGroups();
         this.updateValidationResult();
-        this.cdr.detectChanges();
+        this.cdr.markForCheck();
       });
 
     this.validationService.getValidationResults$()
@@ -87,7 +87,7 @@ export class PropertiesPanelComponent implements OnInit {
           const result = validationMap.get(this.currentElement.elementId);
           if (result) {
             this.validationResult = result;
-            this.cdr.detectChanges();
+            this.cdr.markForCheck();
           }
         }
       });
@@ -166,8 +166,9 @@ export class PropertiesPanelComponent implements OnInit {
       }
     };
     
-    // Force change detection to update the UI
-    this.cdr.detectChanges();
+    // Let Angular render in its own zone; synchronous rendering here can
+    // register template listeners outside NgZone after a BPMN event.
+    this.cdr.markForCheck();
     
     // Emit change event
     this.propertyChanged.emit({

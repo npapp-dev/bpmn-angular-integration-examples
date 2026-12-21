@@ -1,4 +1,4 @@
-import { NO_ERRORS_SCHEMA } from '@angular/core';
+import { NgZone, NO_ERRORS_SCHEMA, provideZoneChangeDetection } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { FormsModule } from '@angular/forms';
 import { BehaviorSubject } from 'rxjs';
@@ -77,6 +77,7 @@ describe('PropertiesPanelComponent', () => {
     await TestBed.configureTestingModule({
       imports: [PropertiesPanelComponent, FormsModule],
       providers: [
+        provideZoneChangeDetection(),
         { provide: CustomPropertiesService, useValue: customPropertiesService },
         { provide: ValidationService, useValue: validationService },
         { provide: BpmnService, useValue: bpmnService },
@@ -206,6 +207,31 @@ describe('PropertiesPanelComponent', () => {
       expect(component.searchTerm).toBe(term);
       expect(component.propertyGroups[0].properties.map(p => p.name))
         .toEqual(term.trim() ? [term] : ['name', 'id']);
+    }
+  });
+
+  it('should render searches after a selection event outside Angular', async () => {
+    customPropertiesService.getPropertyGroups.mockReturnValue([{
+      id: 'general', label: 'General', isExpanded: true, properties: [
+        { id: 'name', name: 'name', label: 'Name', type: PropertyType.TEXT },
+        { id: 'priority', name: 'priority', label: 'Priority', type: PropertyType.TEXT }
+      ]
+    }]);
+    fixture.autoDetectChanges();
+    await fixture.whenStable();
+    TestBed.inject(NgZone).runOutsideAngular(() => selectedElementSubject.next({
+      elementId: 'Task_1', properties: { name: 'Task', priority: 'high' }, lastModified: new Date()
+    }));
+    await fixture.whenStable();
+    const element = fixture.nativeElement as HTMLElement;
+    const input = element.querySelector('.search-input') as HTMLInputElement;
+
+    for (const term of ['name', 'priority']) {
+      input.value = term;
+      input.dispatchEvent(new Event('input'));
+      await fixture.whenStable();
+      expect(element.querySelector(`#${term}`)).toBeTruthy();
+      expect(element.querySelector(`#${term === 'name' ? 'priority' : 'name'}`)).toBeNull();
     }
   });
 
