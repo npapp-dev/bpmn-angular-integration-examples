@@ -37,7 +37,7 @@ vi.mock('../utils/descriptors/custom.json', () => ({ default: {} }));
 
 import { TestBed } from '@angular/core/testing';
 import { BpmnService } from './bpmn.service';
-import { firstValueFrom } from 'rxjs';
+import { firstValueFrom, Observable } from 'rxjs';
 
 describe('BpmnService', () => {
   let service: BpmnService;
@@ -186,5 +186,63 @@ describe('BpmnService', () => {
   it('should return true from isReady after createModeler', async () => {
     await service.createModeler({});
     expect(service.isReady()).toBe(true);
+  });
+
+  it('should not create a modeler if destroyed while lazy imports are pending', async () => {
+    const creation = service.createModeler({});
+    service.destroy();
+
+    await expect(creation).rejects.toThrow('destroyed');
+    expect(service.getModeler()).toBeNull();
+  });
+
+  it('should complete all streams even if destroyed before initialization', () => {
+    const completed = [vi.fn(), vi.fn(), vi.fn(), vi.fn()];
+    const streams: Observable<unknown>[] = [
+      service.selectionChanged$,
+      service.elementChanged$,
+      service.importDone$,
+      service.commandStackChanged$
+    ];
+    streams.forEach((stream, index) => stream.subscribe({ complete: completed[index] }));
+
+    service.destroy();
+    service.destroy();
+
+    completed.forEach(complete => expect(complete).toHaveBeenCalledTimes(1));
+  });
+
+  it('should reject creation after destruction', async () => {
+    service.destroy();
+    await expect(service.createModeler()).rejects.toThrow('destroyed');
+  });
+
+  it('should reject concurrent and repeated creation instead of leaking modelers', async () => {
+    const creation = service.createModeler();
+    await expect(service.createModeler()).rejects.toThrow('already');
+    const modeler = await creation;
+    await expect(service.createModeler()).rejects.toThrow('already');
+    expect(service.getModeler()).toBe(modeler);
+  });
+
+  it('should clear selection and history signals when the diagram is cleared', async () => {
+    const modeler = await service.createModeler();
+    const eventBus = (modeler.get as any).mock.results[0].value;
+    const fire = (event: string, payload?: unknown) =>
+      eventBus.on.mock.calls.find(([name]: string[]) => name === event)[1](payload);
+    const stack = service.getCommandStack();
+    (stack.canUndo as any).mockReturnValue(true);
+    (stack.canRedo as any).mockReturnValue(true);
+    fire('commandStack.changed');
+    fire('selection.changed', { newSelection: [{ id: 'Task_1' }], oldSelection: [] });
+    expect(service.canUndo()).toBe(true);
+    expect(service.canRedo()).toBe(true);
+    expect(service.selection()?.id).toBe('Task_1');
+
+    fire('diagram.clear');
+
+    expect(service.selection()).toBeNull();
+    expect(service.canUndo()).toBe(false);
+    expect(service.canRedo()).toBe(false);
   });
 });

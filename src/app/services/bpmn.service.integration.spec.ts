@@ -6,9 +6,10 @@
  * real, so the tests still cover the seams that mock-based unit tests cannot:
  * dynamic imports, real event emission, signal updates, listener cleanup.
  */
+import { NgZone, provideZoneChangeDetection } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { firstValueFrom, lastValueFrom, toArray } from 'rxjs';
-import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 
 vi.mock('bpmn-js-properties-panel', () => ({
   BpmnPropertiesPanelModule: {},
@@ -36,11 +37,16 @@ describe('BpmnService (integration with real bpmn-js)', () => {
   let container: HTMLElement;
 
   beforeEach(() => {
-    TestBed.configureTestingModule({ providers: [BpmnService] });
+    TestBed.configureTestingModule({ providers: [BpmnService, provideZoneChangeDetection()] });
     service = TestBed.inject(BpmnService);
 
     container = document.createElement('div');
     document.body.appendChild(container);
+  });
+
+  afterEach(() => {
+    service.destroy();
+    container.remove();
   });
 
   it('lazy-loads the Modeler and instantiates it against a DOM container', async () => {
@@ -111,13 +117,28 @@ describe('BpmnService (integration with real bpmn-js)', () => {
     service.destroy();
 
     expect(service.getModeler()).toBeNull();
-    // The selection signal retains its last value (signal semantics), but
-    // firing more events on the now-orphan eventBus must not reach the
-    // service's listener — proves eventBus.off was called.
+    // Teardown clears exposed state and orphan events cannot change it.
     expect(() => eventBus.fire('selection.changed', {
       oldSelection: [],
       newSelection: [{ id: 'POST_DESTROY', type: 'bpmn:Task' }]
     })).not.toThrow();
-    expect(service.selection()?.id).toBe('A');
+    expect(service.selection()).toBeNull();
   });
+
+  it('forwards events outside Angular even when fired from inside the zone', async () => {
+    await service.createModeler({ container });
+    const inAngularZone = vi.fn();
+    service.selectionChanged$.subscribe(() => inAngularZone(NgZone.isInAngularZone()));
+
+    TestBed.inject(NgZone).run(() => {
+      expect(NgZone.isInAngularZone()).toBe(true);
+      service.getModeler()!.get<any>('eventBus').fire('selection.changed', {
+        oldSelection: [],
+        newSelection: []
+      });
+    });
+
+    expect(inAngularZone).toHaveBeenCalledWith(false);
+  });
+
 });

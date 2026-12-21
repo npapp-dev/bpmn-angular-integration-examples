@@ -140,9 +140,9 @@ describe('DiagramToolbarComponent', () => {
     expect(allActions).toHaveProperty('edit');
     expect(allActions).toHaveProperty('view');
     expect(allActions).toHaveProperty('custom');
-    expect(allActions.file).toBe(component.defaultActions);
-    expect(allActions.edit).toBe(component.editActions);
-    expect(allActions.view).toBe(component.viewActions);
-    expect(allActions.custom).toEqual([]);
+    expect(allActions['file']).toBe(component.defaultActions);
+    expect(allActions['edit']).toBe(component.editActions);
+    expect(allActions['view']).toBe(component.viewActions);
+    expect(allActions['custom']).toEqual([]);
   });
 });

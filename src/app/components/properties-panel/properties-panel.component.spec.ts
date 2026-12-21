@@ -126,6 +126,7 @@ describe('PropertiesPanelComponent', () => {
   });
 
   it('should filter property groups by search term', () => {
+    component.currentElement = { elementId: 'Task_1' } as any;
     component.propertyGroups = [
       {
         id: 'general',
@@ -138,12 +139,34 @@ describe('PropertiesPanelComponent', () => {
         ]
       } as any
     ];
+    customPropertiesService.getPropertyGroups.mockReturnValue(component.propertyGroups);
 
     component.onSearchChange('name');
 
     expect(component.propertyGroups).toHaveLength(1);
     expect(component.propertyGroups[0].properties).toHaveLength(1);
     expect(component.propertyGroups[0].properties[0].name).toBe('name');
+  });
+
+  it('should search the full property list on each edit and handle whitespace', () => {
+    component.currentElement = { elementId: 'Task_1' } as any;
+    customPropertiesService.getPropertyGroups.mockReturnValue([{
+      id: 'general',
+      label: 'General',
+      properties: [
+        { name: 'name', label: 'Name', type: PropertyType.TEXT },
+        { name: 'id', label: 'Identifier', type: PropertyType.TEXT }
+      ]
+    }]);
+
+    component.onSearchChange('name');
+    expect(component.propertyGroups[0].properties.map(p => p.name)).toEqual(['name']);
+    component.onSearchChange('id');
+    expect(component.propertyGroups[0].properties.map(p => p.name)).toEqual(['id']);
+    component.onSearchChange(' id ');
+    expect(component.propertyGroups[0].properties.map(p => p.name)).toEqual(['id']);
+    expect(() => component.onSearchChange('   ')).not.toThrow();
+    expect(component.propertyGroups[0].properties).toHaveLength(2);
   });
 
   it('should return validation summary text', () => {
@@ -574,7 +597,7 @@ describe('PropertiesPanelComponent', () => {
         label: 'Custom',
         icon: 'c',
         order: 0,
-        properties: [{ name: 'priority', label: 'Priority', type: PropertyType.TEXT }],
+        properties: [{ id: 'priority', name: 'priority', label: 'Priority', type: PropertyType.TEXT }],
         isExpanded: true
       }
     ];

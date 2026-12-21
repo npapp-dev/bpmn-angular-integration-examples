@@ -55,6 +55,8 @@ export class BpmnService implements OnDestroy {
   private readonly zone = inject(NgZone);
 
   private modeler: Modeler | null = null;
+  private creating = false;
+  private destroyed = false;
   private cachedCommandStack: CommandStack | null = null;
   private readonly listeners: Array<() => void> = [];
 
@@ -81,6 +83,18 @@ export class BpmnService implements OnDestroy {
    * `getModeler()` / `importXML(...)` / event Observables are synchronous.
    */
   async createModeler(config: BpmnConfig = {}): Promise<Modeler> {
+    if (this.destroyed) throw new Error('BpmnService has been destroyed.');
+    if (this.modeler || this.creating) throw new Error('Modeler is already initialized or initializing.');
+    this.creating = true;
+
+    try {
+      return await this.loadModeler(config);
+    } finally {
+      this.creating = false;
+    }
+  }
+
+  private async loadModeler(config: BpmnConfig): Promise<Modeler> {
     const [
       { default: ModelerCtor },
       { BpmnPropertiesPanelModule, BpmnPropertiesProviderModule },
@@ -92,6 +106,9 @@ export class BpmnService implements OnDestroy {
       import('../custom-properties-provider/custom-property-provider'),
       import('../utils/descriptors/custom.json'),
     ]);
+
+    // The component may have been removed while the lazy chunks were loading.
+    if (this.destroyed) throw new Error('BpmnService has been destroyed.');
 
     const defaultModules = [
       BpmnPropertiesPanelModule,
@@ -142,7 +159,7 @@ export class BpmnService implements OnDestroy {
     if (!this.modeler) {
       throw new Error('Modeler not initialized. Call createModeler first.');
     }
-    return from(this.modeler.importXML(xml));
+    return from(this.zone.runOutsideAngular(() => this.modeler!.importXML(xml)));
   }
 
   exportXML(options: SaveXMLOptions = {}): Promise<ExportResult> {
@@ -160,14 +177,16 @@ export class BpmnService implements OnDestroy {
   }
 
   destroy(): void {
-    if (!this.modeler) return;
+    if (this.destroyed) return;
+    this.destroyed = true;
 
     for (const off of this.listeners) off();
     this.listeners.length = 0;
 
-    this.zone.runOutsideAngular(() => this.modeler!.destroy());
+    this.zone.runOutsideAngular(() => this.modeler?.destroy());
     this.modeler = null;
     this.cachedCommandStack = null;
+    this.resetSignals();
 
     this.selectionSubject.complete();
     this.elementChangedSubject.complete();
@@ -189,6 +208,8 @@ export class BpmnService implements OnDestroy {
 
   private wireEvents(modeler: Modeler): void {
     const eventBus = modeler.get<EventBus>('eventBus');
+
+    this.bind(eventBus, 'diagram.clear', () => this.resetSignals());
 
     this.bind(eventBus, 'selection.changed', (event: SelectionChangedEvent) => {
       const next = event.newSelection.length > 0 ? event.newSelection[0] : null;
@@ -213,9 +234,15 @@ export class BpmnService implements OnDestroy {
   }
 
   private bind<T>(eventBus: EventBus, event: string, callback: (payload: T) => void): void {
-    const wrapped = (payload: T) => callback(payload);
+    const wrapped = (payload: T) => this.zone.runOutsideAngular(() => callback(payload));
     eventBus.on(event, wrapped);
     this.listeners.push(() => eventBus.off(event, wrapped));
+  }
+
+  private resetSignals(): void {
+    this.selection.set(null);
+    this.canUndo.set(false);
+    this.canRedo.set(false);
   }
 }
 

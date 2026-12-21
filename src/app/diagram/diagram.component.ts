@@ -1,5 +1,6 @@
-import { Component, OnInit, AfterViewInit, ViewChild, DestroyRef, inject } from '@angular/core';
+import { Component, OnInit, AfterViewInit, ViewChild, DestroyRef, ChangeDetectorRef, inject } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { defer } from 'rxjs';
 import { BpmnService, DiagramStateService, CustomPropertiesService, FileService, LoggerService } from '../services';
 import {
   DiagramEditorComponent,
@@ -44,6 +45,7 @@ export class DiagramComponent implements OnInit, AfterViewInit {
   private readonly fileService = inject(FileService);
   private readonly logger = inject(LoggerService);
   private readonly destroyRef = inject(DestroyRef);
+  private readonly cdr = inject(ChangeDetectorRef);
 
   ngOnInit(): void {
     this.setupSubscriptions();
@@ -64,45 +66,48 @@ export class DiagramComponent implements OnInit, AfterViewInit {
 
     if (!diagramContainer) {
       this.logger.error('Diagram container not available');
+      this.isLoading = false;
+      this.onEditorError(new Error('Diagram container not available'));
       return;
     }
 
-    // Create modeler with both containers configured (lazy-loads bpmn-js).
-    await this.bpmnService.createModeler({
-      container: diagramContainer,
-      propertiesPanel: propertiesContainer ? {
-        parent: propertiesContainer
-      } : undefined
-    });
+    try {
+      await this.bpmnService.createModeler({
+        container: diagramContainer,
+        propertiesPanel: propertiesContainer ? { parent: propertiesContainer } : undefined
+      });
+      if (this.destroyRef.destroyed) return;
 
-    // Attach modeler to DOM
-    this.bpmnService.attachModeler(diagramContainer, propertiesContainer);
+      this.bpmnService.attachModeler(diagramContainer, propertiesContainer);
+      // Include the initial import (and failures) in the event stream.
+      this.setupBpmnEventListeners();
 
-    // Load default diagram
-    const defaultXML = this.bpmnService.getDefaultXML();
-    this.bpmnService.importXML(defaultXML).subscribe({
-      next: (result) => {
-        this.diagramStateService.setDiagramLoaded(defaultXML, 'Default Diagram');
-        this.isReady = true;
-        this.isLoading = false;
-
-        // Setup BPMN event listeners after successful import
-        this.setupBpmnEventListeners();
-
-        if (this.diagramEditor) {
-          this.diagramEditor.isInitialized = true;
-          this.diagramEditor.ready.emit();
-        }
-
-        if (this.propertiesPanel) {
-          this.propertiesPanel.reattachPanel();
-        }
-      },
-      error: (error) => {
-        this.logger.error('Failed to load default diagram', error);
-        this.isLoading = false;
-      }
-    });
+      const defaultXML = this.bpmnService.getDefaultXML();
+      this.bpmnService.importXML(defaultXML)
+        .pipe(takeUntilDestroyed(this.destroyRef))
+        .subscribe({
+          next: () => {
+            this.customPropertiesService.clearAllProperties();
+            this.diagramStateService.setSelectedElement(null);
+            this.diagramStateService.setDiagramLoaded(defaultXML, 'Default Diagram');
+            this.isReady = true;
+            this.isLoading = false;
+            this.diagramEditor.isInitialized = true;
+            this.diagramEditor.ready.emit();
+            this.propertiesPanel?.reattachPanel();
+            this.cdr.markForCheck();
+          },
+          error: error => {
+            this.logger.error('Failed to load default diagram', error);
+            this.isLoading = false;
+            this.onEditorError(error);
+          }
+        });
+    } catch (error) {
+      if (this.destroyRef.destroyed) return;
+      this.isLoading = false;
+      this.onEditorError(error);
+    }
   }
 
   /**
@@ -117,7 +122,6 @@ export class DiagramComponent implements OnInit, AfterViewInit {
           const element = event.newSelection[0];
           this.diagramStateService.setSelectedElement(element);
           this.customPropertiesService.setSelectedElement(element.id, element);
-          this.customPropertiesService.initializeElementProperties(element.id, element);
           this.updateValidationStatus();
         } else {
           this.diagramStateService.setSelectedElement(null);
@@ -165,7 +169,12 @@ export class DiagramComponent implements OnInit, AfterViewInit {
   private setupSubscriptions(): void {
     this.diagramStateService.state$
       .pipe(takeUntilDestroyed(this.destroyRef))
-      .subscribe(state => this.updateStatusFromState(state));
+      .subscribe(state => {
+        this.updateStatusFromState(state);
+        // BPMN events are deliberately outside NgZone. Ordinary fields and
+        // Observable subscriptions do not notify Angular's rendering scheduler.
+        this.cdr.markForCheck();
+      });
 
     this.customPropertiesService.properties$
       .pipe(takeUntilDestroyed(this.destroyRef))
@@ -177,15 +186,6 @@ export class DiagramComponent implements OnInit, AfterViewInit {
    */
   private updateStatusFromState(state: any): void {
     if (!this.diagramStatus) return;
-
-    if (state.isLoaded && !this.isReady) {
-      this.isReady = true;
-      this.isLoading = false;
-      this.diagramStatus.setStatus({
-        message: 'Diagram loaded successfully',
-        type: 'success'
-      });
-    }
 
     // Update zoom level if available
     if (this.diagramEditor?.isReady()) {
@@ -245,6 +245,7 @@ export class DiagramComponent implements OnInit, AfterViewInit {
         details: error
       });
     }
+    this.cdr.markForCheck();
   }
 
   // Individual event handlers removed - using direct service communication
@@ -302,40 +303,36 @@ export class DiagramComponent implements OnInit, AfterViewInit {
    * Handles import request from toolbar
    */
   onImportRequested(): void {
-    this.fileService.importFile(['.xml', '.bpmn']).subscribe({
-      next: (fileResult) => {
-        // Validate XML content
-        const validation = this.fileService.validateFileContent(fileResult.content, 'xml');
-        if (!validation.isValid) {
+    this.fileService.importFile(['.xml', '.bpmn'])
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (fileResult) => {
+          const validation = this.fileService.validateFileContent(fileResult.content, 'xml');
+          if (!validation.isValid) {
+            if (this.diagramStatus) {
+              this.diagramStatus.setStatus({
+                message: 'Invalid XML file',
+                type: 'error',
+                details: validation.error
+              });
+            }
+            return;
+          }
+
+          const diagramName = fileResult.filename.replace(/\.(xml|bpmn)$/i, '');
+          this.loadDiagram(fileResult.content, diagramName);
+        },
+        error: (error) => {
+          this.logger.error('Failed to read file', error);
           if (this.diagramStatus) {
             this.diagramStatus.setStatus({
-              message: 'Invalid XML file',
+              message: 'Failed to read file',
               type: 'error',
-              details: validation.error
+              details: error
             });
           }
-      return;
-    }
-
-        // Import using editor component
-        this.diagramEditor.importXML(fileResult.content);
-
-        // Update state
-        const diagramName = fileResult.filename.replace(/\.(xml|bpmn)$/i, '');
-        this.diagramStateService.setDiagramLoaded(fileResult.content, diagramName);
-        this.customPropertiesService.clearAllProperties();
-      },
-      error: (error) => {
-        this.logger.error('Failed to read file', error);
-        if (this.diagramStatus) {
-          this.diagramStatus.setStatus({
-            message: 'Failed to read file',
-            type: 'error',
-            details: error
-          });
         }
-      }
-    });
+      });
   }
 
   /**
@@ -395,11 +392,22 @@ export class DiagramComponent implements OnInit, AfterViewInit {
    */
   onResetRequested(): void {
     const defaultXML = this.bpmnService.getDefaultXML();
-    this.diagramEditor.importXML(defaultXML);
+    this.loadDiagram(defaultXML, 'Default Diagram', true);
+  }
 
-    this.diagramStateService.resetDiagram();
-    this.diagramStateService.setDiagramLoaded(defaultXML, 'Default Diagram');
-    this.customPropertiesService.clearAllProperties();
+  private loadDiagram(xml: string, name: string, reset = false): void {
+    defer(() => this.bpmnService.importXML(xml))
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: () => {
+          // Do not discard unsaved state or cached properties on a failed import.
+          if (reset) this.diagramStateService.resetDiagram();
+          this.customPropertiesService.clearAllProperties();
+          this.diagramStateService.setSelectedElement(null);
+          this.diagramStateService.setDiagramLoaded(xml, name);
+        },
+        error: error => this.onEditorError(error)
+      });
   }
 
   /**
@@ -461,12 +469,12 @@ export class DiagramComponent implements OnInit, AfterViewInit {
   }
 
   onUndoRequested(): void {
-    // Implementation depends on BPMN.js undo/redo capabilities
+    if (!this.isReady) return;
     this.bpmnService.getCommandStack()?.undo();
   }
 
   onRedoRequested(): void {
-    // Implementation depends on BPMN.js undo/redo capabilities
+    if (!this.isReady) return;
     this.bpmnService.getCommandStack()?.redo();
   }
 

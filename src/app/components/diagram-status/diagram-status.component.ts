@@ -1,4 +1,4 @@
-import { Component, DestroyRef, Input, OnInit, inject } from '@angular/core';
+import { ChangeDetectorRef, Component, DestroyRef, Input, OnInit, inject } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { DiagramStateService, DiagramState } from '../../services/diagram-state.service';
 
@@ -44,6 +44,7 @@ export class DiagramStatusComponent implements OnInit {
 
   private readonly diagramStateService = inject(DiagramStateService);
   private readonly destroyRef = inject(DestroyRef);
+  private readonly cdr = inject(ChangeDetectorRef);
 
   ngOnInit(): void {
     this.diagramStateService.state$
@@ -52,6 +53,7 @@ export class DiagramStatusComponent implements OnInit {
         this.diagramState = state;
         this.updateStatus();
         this.updateSelectionInfo();
+        this.cdr.markForCheck();
       });
   }
 
@@ -112,6 +114,7 @@ export class DiagramStatusComponent implements OnInit {
       ...status,
       timestamp: status.timestamp || new Date()
     };
+    this.cdr.markForCheck();
   }
 
   /**
@@ -119,6 +122,7 @@ export class DiagramStatusComponent implements OnInit {
    */
   setValidation(validation: ValidationInfo): void {
     this.validationInfo = validation;
+    this.cdr.markForCheck();
   }
 
   /**
@@ -126,6 +130,7 @@ export class DiagramStatusComponent implements OnInit {
    */
   setZoomLevel(level: number): void {
     this.zoomLevel = Math.round(level * 100);
+    this.cdr.markForCheck();
   }
 
   /**

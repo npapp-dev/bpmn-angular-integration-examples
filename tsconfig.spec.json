@@ -3,6 +3,10 @@
   "compilerOptions": {
     "outDir": "./out-tsc/spec",
     "target": "es2022",
+    "typeRoots": [
+      "./node_modules/@types",
+      "./node_modules"
+    ],
     "types": [
       "vitest/globals",
       "node"

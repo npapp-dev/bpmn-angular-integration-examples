@@ -1,4 +1,4 @@
-import { NO_ERRORS_SCHEMA } from '@angular/core';
+import { Component } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 
@@ -12,18 +12,20 @@ vi.mock('@bpmn-io/properties-panel', () => ({}));
 
 import { AppComponent } from './app.component';
 
+@Component({ selector: 'app-diagram', template: '' })
+class DiagramStubComponent {}
+
 describe('AppComponent', () => {
   let component: AppComponent;
   let fixture: ComponentFixture<AppComponent>;
 
   beforeEach(async () => {
     await TestBed.configureTestingModule({
-      imports: [AppComponent],
-      schemas: [NO_ERRORS_SCHEMA]
+      imports: [AppComponent]
     })
       // AppComponent's only template usage is <app-diagram>. Strip the real
       // DiagramComponent import so the test doesn't drag the bpmn-js chain in.
-      .overrideComponent(AppComponent, { set: { imports: [] } })
+      .overrideComponent(AppComponent, { set: { imports: [DiagramStubComponent] } })
       .compileComponents();
 
     fixture = TestBed.createComponent(AppComponent);

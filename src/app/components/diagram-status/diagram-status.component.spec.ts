@@ -1,3 +1,4 @@
+import { NgZone, provideZoneChangeDetection } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { BehaviorSubject } from 'rxjs';
 import { describe, it, expect, beforeEach } from 'vitest';
@@ -24,6 +25,7 @@ describe('DiagramStatusComponent', () => {
     await TestBed.configureTestingModule({
       imports: [DiagramStatusComponent],
       providers: [
+        provideZoneChangeDetection(),
         {
           provide: DiagramStateService,
           useValue: { state$: stateSubject.asObservable() }
@@ -37,6 +39,30 @@ describe('DiagramStatusComponent', () => {
 
   it('should create the component', () => {
     expect(component).toBeTruthy();
+  });
+
+  it('should render state changes and setters received outside Angular without another click', async () => {
+    fixture.autoDetectChanges();
+    await fixture.whenStable();
+
+    TestBed.inject(NgZone).runOutsideAngular(() => {
+      stateSubject.next({
+        ...initialState,
+        isLoaded: true,
+        isDirty: true,
+        selectedElement: { id: 'Task_1', type: 'bpmn:Task' }
+      });
+      component.setValidation({ isValid: false, errors: ['Missing name'] });
+      component.setZoomLevel(1.5);
+      component.setStatus({ type: 'warning', message: 'Outside Angular' });
+    });
+    await fixture.whenStable();
+
+    const element = fixture.nativeElement as HTMLElement;
+    expect(element.querySelector('.selection-info')?.textContent).toContain('Task_1');
+    expect(element.querySelector('.main-status')?.textContent).toContain('Outside Angular');
+    expect(element.querySelector('.validation-info')?.textContent).toContain('Missing name');
+    expect(element.querySelector('.zoom-level')?.textContent).toContain('150%');
   });
 
   it('should show "Loading diagram..." when not loaded', () => {

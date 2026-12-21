@@ -250,7 +250,7 @@ describe('DiagramComponent', () => {
 
     component.onImportRequested();
 
-    expect((component.diagramEditor as any).importXML).toHaveBeenCalledWith('<valid-xml />');
+    expect(bpmnService.importXML).toHaveBeenCalledWith('<valid-xml />');
     expect(diagramStateService.setDiagramLoaded).toHaveBeenCalledWith('<valid-xml />', 'process');
     expect(customPropertiesService.clearAllProperties).toHaveBeenCalled();
   });
@@ -298,7 +298,7 @@ describe('DiagramComponent', () => {
 
     component.onResetRequested();
 
-    expect((component.diagramEditor as any).importXML).toHaveBeenCalledWith('<default />');
+    expect(bpmnService.importXML).toHaveBeenCalledWith('<default />');
     expect(diagramStateService.resetDiagram).toHaveBeenCalled();
     expect(diagramStateService.setDiagramLoaded).toHaveBeenCalledWith('<default />', 'Default Diagram');
     expect(customPropertiesService.clearAllProperties).toHaveBeenCalled();
@@ -333,6 +333,7 @@ describe('DiagramComponent', () => {
   });
 
   it('should forward undo/redo to command stack', () => {
+    component.isReady = true;
     const undo = vi.fn();
     const redo = vi.fn();
     bpmnService.getCommandStack.mockReturnValue({ undo, redo });
@@ -453,16 +454,13 @@ describe('DiagramComponent', () => {
     expect(diagramStateService.setDiagramModified).toHaveBeenCalled();
   });
 
-  it('should subscribe to state changes on ngOnInit and update status', () => {
+  it('should not treat retained app state as a ready modeler on remount', () => {
     component.ngOnInit();
 
     stateSubject.next({ ...initialState, isLoaded: true, isDirty: false });
 
-    expect((component.diagramStatus as any).setStatus).toHaveBeenCalledWith(
-      expect.objectContaining({ message: 'Diagram loaded successfully', type: 'success' })
-    );
-    expect(component.isReady).toBe(true);
-    expect(component.isLoading).toBe(false);
+    expect(component.isReady).toBe(false);
+    expect(component.isLoading).toBe(true);
   });
 
   it('should update zoom level from editor when state changes and editor is ready', () => {
@@ -560,6 +558,7 @@ describe('DiagramComponent', () => {
 
     expect(logger.error).toHaveBeenCalledWith('Diagram container not available');
     expect(bpmnService.createModeler).not.toHaveBeenCalled();
+    expect(component.isLoading).toBe(false);
   });
 
   it('should handle import error during ngAfterViewInit initialization', async () => {
@@ -575,6 +574,79 @@ describe('DiagramComponent', () => {
 
     expect(logger.error).toHaveBeenCalledWith('Failed to load default diagram', expect.any(Error));
     expect(component.isLoading).toBe(false);
+  });
+
+  it('should report lazy-load failure and dismiss the loading overlay', async () => {
+    component.diagramEditor.diagramContainer = {
+      nativeElement: document.createElement('div')
+    } as any;
+    const error = new Error('Chunk could not be loaded');
+    bpmnService.createModeler.mockRejectedValue(error);
+
+    await expect((component as any).initializeBpmnModeler()).resolves.toBeUndefined();
+
+    expect(component.isLoading).toBe(false);
+    expect(component.isReady).toBe(false);
+    expect(component.diagramStatus.setStatus).toHaveBeenCalledWith(
+      expect.objectContaining({ type: 'error', details: error })
+    );
+  });
+
+  it('should not attach or import after destruction during modeler creation', async () => {
+    let resolve!: (modeler: unknown) => void;
+    bpmnService.createModeler.mockReturnValue(new Promise(done => resolve = done));
+    component.diagramEditor.diagramContainer = {
+      nativeElement: document.createElement('div')
+    } as any;
+    const initialization = (component as any).initializeBpmnModeler();
+    fixture.destroy();
+    resolve({});
+    await initialization;
+
+    expect(bpmnService.attachModeler).not.toHaveBeenCalled();
+    expect(bpmnService.importXML).not.toHaveBeenCalled();
+  });
+
+  it('should cancel a pending initial import on destruction', async () => {
+    const imported = new Subject<any>();
+    bpmnService.importXML.mockReturnValue(imported);
+    await bootDiagram();
+    fixture.destroy();
+    imported.next({ warnings: [] });
+
+    expect(diagramStateService.setDiagramLoaded).not.toHaveBeenCalled();
+    expect(component.diagramEditor.ready.emit).not.toHaveBeenCalled();
+  });
+
+  it.each(['import', 'reset'])('should not discard state or properties on failed %s', action => {
+    fileService.importFile.mockReturnValue(of({ filename: 'bad.bpmn', content: '<xml />' }));
+    fileService.validateFileContent.mockReturnValue({ isValid: true });
+    bpmnService.importXML.mockReturnValue(throwError(() => new Error('Not a BPMN diagram')));
+
+    if (action === 'import') component.onImportRequested();
+    else component.onResetRequested();
+
+    expect(diagramStateService.setDiagramLoaded).not.toHaveBeenCalled();
+    expect(diagramStateService.resetDiagram).not.toHaveBeenCalled();
+    expect(customPropertiesService.clearAllProperties).not.toHaveBeenCalled();
+    expect(component.diagramStatus.setStatus).toHaveBeenCalledWith(
+      expect.objectContaining({ type: 'error' })
+    );
+  });
+
+  it('should not commit imported state before the import succeeds', () => {
+    const imported = new Subject<any>();
+    fileService.importFile.mockReturnValue(of({ filename: 'process.bpmn', content: '<xml />' }));
+    fileService.validateFileContent.mockReturnValue({ isValid: true });
+    bpmnService.importXML.mockReturnValue(imported);
+
+    component.onImportRequested();
+    expect(diagramStateService.setDiagramLoaded).not.toHaveBeenCalled();
+    expect(customPropertiesService.clearAllProperties).not.toHaveBeenCalled();
+
+    imported.next({ warnings: [] });
+    expect(diagramStateService.setDiagramLoaded).toHaveBeenCalledWith('<xml />', 'process');
+    expect(customPropertiesService.clearAllProperties).toHaveBeenCalledTimes(1);
   });
 
   async function bootDiagram(): Promise<void> {
@@ -606,7 +678,8 @@ describe('DiagramComponent', () => {
 
     expect(diagramStateService.setSelectedElement).toHaveBeenCalledWith({ id: 'Task_1', type: 'bpmn:Task' });
     expect(customPropertiesService.setSelectedElement).toHaveBeenCalledWith('Task_1', { id: 'Task_1', type: 'bpmn:Task' });
-    expect(customPropertiesService.initializeElementProperties).toHaveBeenCalledWith('Task_1', { id: 'Task_1', type: 'bpmn:Task' });
+    // setSelectedElement already initializes properties; do not validate twice.
+    expect(customPropertiesService.initializeElementProperties).not.toHaveBeenCalled();
   });
 
   it('should handle selection.changed event with empty selection', async () => {
@@ -709,9 +782,17 @@ describe('DiagramComponent', () => {
     expect(() => component.onRedoRequested()).not.toThrow();
   });
 
+  it('should ignore undo/redo before the modeler is ready', () => {
+    bpmnService.getCommandStack.mockImplementation(() => { throw new Error('Not initialized'); });
+    expect(() => component.onUndoRequested()).not.toThrow();
+    expect(() => component.onRedoRequested()).not.toThrow();
+    expect(bpmnService.getCommandStack).not.toHaveBeenCalled();
+  });
+
   it('re-mounting the component does not leak the previous modelers Subjects', async () => {
     // First mount + boot.
     await bootDiagram();
+    diagramStateService.setSelectedElement.mockClear();
     bpmnService.selectionChanged$.next({
       oldSelection: [],
       newSelection: [{ id: 'A', type: 'bpmn:Task' } as any]

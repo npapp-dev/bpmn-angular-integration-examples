@@ -10,6 +10,7 @@ import {
   ViewChild,
   ChangeDetectorRef,
   DestroyRef,
+  NgZone,
   Input,
   Output,
   EventEmitter,
@@ -66,6 +67,7 @@ export class PropertiesPanelComponent implements OnInit {
   private readonly cdr = inject(ChangeDetectorRef);
   private readonly logger = inject(LoggerService);
   private readonly destroyRef = inject(DestroyRef);
+  private readonly zone = inject(NgZone);
 
   ngOnInit(): void {
     this.customPropertiesService.getSelectedElementProperties()
@@ -118,7 +120,7 @@ export class PropertiesPanelComponent implements OnInit {
     })));
     
     // Apply search filter if active
-    if (this.searchTerm) {
+    if (this.searchTerm.trim()) {
       this.applySearchFilter();
     }
   }
@@ -152,7 +154,7 @@ export class PropertiesPanelComponent implements OnInit {
     try {
       const propertiesPanel = (modeler as any).get('propertiesPanel');
       if (propertiesPanel && propertiesPanel.attachTo) {
-        (propertiesPanel as any).attachTo(container);
+        this.zone.runOutsideAngular(() => propertiesPanel.attachTo(container));
         this.logger.debug('Properties panel attached successfully');
       }
     } catch (error) {
@@ -323,16 +325,15 @@ export class PropertiesPanelComponent implements OnInit {
 
   onSearchChange(term: string): void {
     this.searchTerm = term;
-    this.applySearchFilter();
+    this.updatePropertyGroups();
   }
 
   private applySearchFilter(): void {
     if (!this.searchTerm.trim()) {
-      this.updatePropertyGroups();
       return;
     }
 
-    const searchLower = this.searchTerm.toLowerCase();
+    const searchLower = this.searchTerm.trim().toLowerCase();
     this.propertyGroups = this.propertyGroups.map(group => ({
       ...group,
       properties: group.properties.filter(prop => 
