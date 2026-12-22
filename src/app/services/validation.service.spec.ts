@@ -9,6 +9,7 @@ import {
   BpmnElementType,
   BusinessRule
 } from '../models/bpmn-elements.model';
+import { getElementSchema } from '../models/element-schemas';
 
 function makeProperty(overrides: Partial<PropertyDefinition> = {}): PropertyDefinition {
   return {
@@ -260,25 +261,44 @@ describe('ValidationService', () => {
     expect(assigneeWarnings).toHaveLength(0);
   });
 
-  // --- Cross-property validation: ServiceTask ---
-  it('should error for ServiceTask javaClass when implementation is java and class missing', () => {
-    const prop = makeProperty({ id: 'javaClass' });
-    const ctx = makeContext({ elementType: 'bpmn:ServiceTask' });
-    const elementData = { implementation: 'java' };
-    const result = service.validateProperty(prop, '', elementData, ctx);
+  // --- ServiceTask implementation validation uses schema business rules ---
+  it.each([
+    ['java', 'javaClass', 'implementationRequired'],
+    ['expression', 'expression', 'expressionRequired'],
+    ['delegateExpression', 'expression', 'expressionRequired'],
+    ['external', 'topic', 'topicRequired']
+  ])('should report exactly one error for missing %s implementation details', async (implementation, propertyId, rule) => {
+    const schema = getElementSchema(BpmnElementType.SERVICE_TASK)!;
+    const elementData = {
+      id: 'ServiceTask_1', implementation, javaClass: '', expression: '', topic: ''
+    };
+    const ctx = makeContext({ elementType: BpmnElementType.SERVICE_TASK, elementData });
+    const result = await firstValueFrom(service.validateElement(schema, elementData, ctx));
+
     expect(result.isValid).toBe(false);
-    const crossError = result.errors.find(e => e.rule === 'cross-property');
-    expect(crossError).toBeDefined();
-    expect(crossError!.propertyId).toBe('javaClass');
+    expect(result.errors).toEqual([{
+      propertyId,
+      rule,
+      message: schema.businessRules!.find(businessRule => businessRule.id === rule)!.message
+    }]);
   });
 
-  it('should not error for ServiceTask javaClass when implementation is not java', () => {
-    const prop = makeProperty({ id: 'javaClass' });
-    const ctx = makeContext({ elementType: 'bpmn:ServiceTask' });
-    const elementData = { implementation: 'expression' };
-    const result = service.validateProperty(prop, '', elementData, ctx);
-    const crossErrors = result.errors.filter(e => e.rule === 'cross-property');
-    expect(crossErrors).toHaveLength(0);
+  it.each([
+    ['java', 'javaClass', 'com.example.PaymentService'],
+    ['expression', 'expression', '${paymentService.execute()}'],
+    ['delegateExpression', 'expression', '${paymentService}'],
+    ['external', 'topic', 'process-payment']
+  ])('should accept configured %s implementation details', async (implementation, propertyId, value) => {
+    const schema = getElementSchema(BpmnElementType.SERVICE_TASK)!;
+    const elementData = {
+      id: 'ServiceTask_1', implementation, javaClass: '', expression: '', topic: '',
+      [propertyId]: value
+    };
+    const ctx = makeContext({ elementType: BpmnElementType.SERVICE_TASK, elementData });
+    const result = await firstValueFrom(service.validateElement(schema, elementData, ctx));
+
+    expect(result.isValid).toBe(true);
+    expect(result.errors).toEqual([]);
   });
 
   // --- validateElement ---
@@ -337,6 +357,34 @@ describe('ValidationService', () => {
 
     const results = await firstValueFrom(service.executeBusinessRules(rules, {}, ctx));
     expect(results[0].passed).toBe(true);
+  });
+
+  it('should keep property names inside quoted strings unchanged', async () => {
+    const rules: BusinessRule[] = [{
+      id: 'literalCheck', name: 'Literal Check', description: '',
+      condition: 'implementation === "expression" && expression === \'expression\'',
+      action: 'validate'
+    }];
+    const elementData = { implementation: 'expression', expression: 'expression' };
+
+    const results = await firstValueFrom(service.executeBusinessRules(rules, elementData, makeContext()));
+
+    expect(results[0].passed).toBe(false);
+  });
+
+  it('should not interpret imported property names or values as evaluation code', async () => {
+    const rules: BusinessRule[] = [{
+      id: 'valueCheck', name: 'Value Check', description: '',
+      condition: 'Boolean(expression)', action: 'validate'
+    }];
+    const elementData = {
+      expression: '"); throw new Error("not code"); //',
+      'not a valid parameter': 'ignored'
+    };
+
+    const results = await firstValueFrom(service.executeBusinessRules(rules, elementData, makeContext()));
+
+    expect(results[0].passed).toBe(false);
   });
 
   // --- getValidationResults / getBusinessRuleResults ---

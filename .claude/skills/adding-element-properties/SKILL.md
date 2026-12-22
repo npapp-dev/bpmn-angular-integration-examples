@@ -52,7 +52,7 @@ Values are always strings in XML: booleans `'true'/'false'`, multiSelect comma-j
 
 ## 3. Validation and business rules
 
-- Per-property `validation` runs twice: in `PropertyInputComponent` (inline message) and in `ValidationService.validateProperty` (panel "Validation" tab + status bar). Cross-property checks are hard-coded in `performCrossPropertyValidation`.
+- Per-property `validation` runs twice: in `PropertyInputComponent` (inline message) and in `ValidationService.validateProperty` (panel "Validation" tab + status bar). Put implementation requirements in schema `businessRules` only, not duplicate hard-coded checks in `performCrossPropertyValidation`.
 - `businessRules` on a schema use a string `condition` evaluated by `new Function` with the element's property values as **bare identifiers** (plus `elementId`, `elementType`, `allElements`, `process`):
 
 ```ts
@@ -61,7 +61,7 @@ Values are always strings in XML: booleans `'true'/'false'`, multiSelect comma-j
   action: 'validate', target: 'topic', message: 'Topic is required for external task implementation' }
 ```
 
-`action: 'validate'` → error keyed by `target` (or `'general'`). `action: 'default'` with `target`/`value` sets the property when `applyBusinessRules` runs after an edit. Other actions only `console.log`. A condition that throws is swallowed and counts as passed. Identifier replacement is a `\bname\b` regex over the whole expression, so avoid property names that also appear inside string literals of the condition.
+`action: 'validate'` → error keyed by `target` (or `'general'`). `action: 'default'` with `target`/`value` sets the property when `applyBusinessRules` runs after an edit. Other actions only log. A condition that throws is swallowed and counts as passed. Values are bound as function parameters (identifier-shaped names only), leaving string literals unchanged. Conditions remain trusted schema code, not user-authored expressions.
 
 ## 4. Checklist
 

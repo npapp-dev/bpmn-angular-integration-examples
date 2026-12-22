@@ -254,16 +254,27 @@ export class BpmnService implements OnDestroy {
 }
 
 const DEFAULT_XML = `<?xml version="1.0" encoding="UTF-8"?>
-<bpmn2:definitions xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:bpmn2="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:bpmndi="http://www.omg.org/spec/BPMN/20100524/DI" xmlns:dc="http://www.omg.org/spec/DD/20100524/DC" xmlns:di="http://www.omg.org/spec/DD/20100524/DI" xsi:schemaLocation="http://www.omg.org/spec/BPMN/20100524/MODEL BPMN20.xsd" id="enhanced-demo-diagram" targetNamespace="http://bpmn.io/schema/bpmn">
+<bpmn2:definitions xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:bpmn2="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:bpmndi="http://www.omg.org/spec/BPMN/20100524/DI" xmlns:dc="http://www.omg.org/spec/DD/20100524/DC" xmlns:di="http://www.omg.org/spec/DD/20100524/DI" xmlns:custom="http://custom" xsi:schemaLocation="http://www.omg.org/spec/BPMN/20100524/MODEL BPMN20.xsd" id="enhanced-demo-diagram" targetNamespace="http://bpmn.io/schema/bpmn">
   <bpmn2:process id="Process_1" isExecutable="true" name="Enhanced BPMN Demo Process">
     <bpmn2:startEvent id="StartEvent_1" name="Process Started"/>
     <bpmn2:sequenceFlow id="Flow_1" sourceRef="StartEvent_1" targetRef="UserTask_1"/>
     <bpmn2:userTask id="UserTask_1" name="Review Application">
       <bpmn2:documentation>This is a user task that demonstrates enhanced properties. Click on it to see the enhanced properties panel!</bpmn2:documentation>
+      <bpmn2:extensionElements>
+        <custom:properties>
+          <custom:property name="assignee" value="demo.reviewer" type="text"/>
+        </custom:properties>
+      </bpmn2:extensionElements>
     </bpmn2:userTask>
     <bpmn2:sequenceFlow id="Flow_2" sourceRef="UserTask_1" targetRef="ServiceTask_1"/>
     <bpmn2:serviceTask id="ServiceTask_1" name="Process Payment">
-      <bpmn2:documentation>This service task shows advanced property types including dropdowns, validations, and business rules.</bpmn2:documentation>
+      <bpmn2:documentation>This service task shows advanced property types including dropdowns, validations, and business rules. The configured Java class is illustrative; no execution engine is connected.</bpmn2:documentation>
+      <bpmn2:extensionElements>
+        <custom:properties>
+          <custom:property name="implementation" value="java" type="select"/>
+          <custom:property name="javaClass" value="com.example.PaymentService" type="text"/>
+        </custom:properties>
+      </bpmn2:extensionElements>
     </bpmn2:serviceTask>
     <bpmn2:sequenceFlow id="Flow_3" sourceRef="ServiceTask_1" targetRef="ExclusiveGateway_1"/>
     <bpmn2:exclusiveGateway id="ExclusiveGateway_1" name="Payment Success?"/>

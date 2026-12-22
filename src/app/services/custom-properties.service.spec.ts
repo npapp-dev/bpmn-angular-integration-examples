@@ -8,6 +8,7 @@ import { firstValueFrom } from 'rxjs';
 import { CustomPropertiesService, EnhancedElementProperties } from './custom-properties.service';
 import { ValidationService } from './validation.service';
 import { LoggerService } from './logger.service';
+import { BpmnService } from './bpmn.service';
 import { BpmnElementType, PropertyType } from '../models/bpmn-elements.model';
 
 function makeElement(type: string = 'bpmn:UserTask', overrides: any = {}) {
@@ -29,7 +30,7 @@ describe('CustomPropertiesService', () => {
 
   beforeEach(() => {
     TestBed.configureTestingModule({
-      providers: [ValidationService]
+      providers: [ValidationService, BpmnService]
     });
     validationService = TestBed.inject(ValidationService);
     service = TestBed.inject(CustomPropertiesService);
@@ -72,6 +73,56 @@ describe('CustomPropertiesService', () => {
     expect(props).toBeDefined();
     expect(props!.properties['id']).toBe('el_1');
     expect(props!.properties['name']).toBe('Test Element');
+  });
+
+  it('should keep all default diagram elements valid after an XML round-trip', async () => {
+    const BpmnModdle = (await import('bpmn-moddle')).default as any;
+    const custom = (await import('../utils/descriptors/custom.json')).default;
+    const moddle = new BpmnModdle({ custom });
+    let xml = TestBed.inject(BpmnService).getDefaultXML();
+
+    for (let pass = 0; pass < 2; pass++) {
+      service.clearAllProperties();
+      const { rootElement, warnings } = await moddle.fromXML(xml);
+      expect(warnings).toEqual([]);
+      const elements = rootElement.rootElements[0].flowElements;
+      expect(elements).toHaveLength(11);
+
+      for (const element of elements) {
+        service.setSelectedElement(element.id, { type: element.$type, businessObject: element });
+        expect(service.getElementProperties(element.id)?.validationResult, element.id).toEqual({
+          isValid: true, errors: [], warnings: []
+        });
+      }
+
+      expect(service.getElementProperties('UserTask_1')!.properties['assignee']).toBe('demo.reviewer');
+      expect(service.getElementProperties('ServiceTask_1')!.properties).toMatchObject({
+        implementation: 'java', javaClass: 'com.example.PaymentService'
+      });
+      expect(validationService.getValidationSummary()).toEqual({
+        totalElements: 11, validElements: 11, invalidElements: 0, totalErrors: 0, totalWarnings: 0
+      });
+      ({ xml } = await moddle.toXML(rootElement, { format: true }));
+    }
+  });
+
+  it('should report a missing Java class once and clear it when configured', () => {
+    const element = makeElement('bpmn:ServiceTask');
+
+    service.setSelectedElement('el_1', element);
+    const initial = service.getElementProperties('el_1')!;
+    expect(initial.properties['implementation']).toBe('java');
+    expect(initial.properties['javaClass']).toBe('');
+    expect(initial.validationResult!.errors).toEqual([{
+      propertyId: 'javaClass',
+      rule: 'implementationRequired',
+      message: 'Java class is required when implementation type is "Java Class"'
+    }]);
+    expect(validationService.getValidationSummary().totalErrors).toBe(1);
+
+    service.setProperty('el_1', 'javaClass', 'com.example.PaymentService');
+    expect(service.getElementProperties('el_1')!.validationResult!.isValid).toBe(true);
+    expect(validationService.getValidationSummary().totalErrors).toBe(0);
   });
 
   it('should warn and skip when no schema found for element type', () => {

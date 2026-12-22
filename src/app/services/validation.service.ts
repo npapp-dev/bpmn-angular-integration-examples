@@ -365,20 +365,13 @@ export class ValidationService {
       // In a production environment, consider using a proper expression parser
       // like jsep or similar for security
       
-      // Create a safe evaluation context
-      const safeContext = { ...context };
-      
-      // Replace context variables in expression
-      let processedExpression = expression;
-      Object.keys(safeContext).forEach(key => {
-        const regex = new RegExp(`\\b${key}\\b`, 'g');
-        processedExpression = processedExpression.replace(regex, `context.${key}`);
-      });
+      // Bind values as parameters instead of rewriting the expression: a
+      // property named "expression" must not change the literal "expression".
+      // Only identifiers may become parameters; imported property names are data.
+      const entries = Object.entries(context).filter(([key]) => /^[a-zA-Z_$][a-zA-Z0-9_$]*$/.test(key));
+      const evalFunction = new Function(...entries.map(([key]) => key), `return (${expression});`);
 
-      // Create evaluation function
-      const evalFunction = new Function('context', `return ${processedExpression}`);
-      
-      return Boolean(evalFunction(safeContext));
+      return Boolean(evalFunction(...entries.map(([, value]) => value)));
     } catch (error) {
       this.logger.error('Expression evaluation error:', error);
       return false;
@@ -403,17 +396,6 @@ export class ValidationService {
           propertyId: property.id,
           message: 'User task should have assignee, candidate users, or candidate groups',
           suggestion: 'Consider adding an assignee or candidate groups'
-        });
-      }
-    }
-
-    // Service Task specific validations
-    if (context.elementType === 'bpmn:ServiceTask') {
-      if (property.id === 'javaClass' && elementData.implementation === 'java' && !value) {
-        errors.push({
-          propertyId: property.id,
-          message: 'Java class is required when implementation type is "Java Class"',
-          rule: 'cross-property'
         });
       }
     }
